@@ -266,8 +266,20 @@ pub(crate) fn eastmoney_clist_params<'a>(
     pz: &'a str,
     extra: &[(&'a str, &'a str)],
 ) -> Vec<(&'a str, &'a str)> {
+    eastmoney_clist_params_with_page("1", pz, extra)
+}
+
+/// Build Eastmoney clist query parameters with an explicit page number.
+///
+/// The upstream clist endpoint caps `pz` at 100 rows per page, so callers that
+/// need the full universe must iterate `pn` from 1 upwards.
+pub(crate) fn eastmoney_clist_params_with_page<'a>(
+    pn: &'a str,
+    pz: &'a str,
+    extra: &[(&'a str, &'a str)],
+) -> Vec<(&'a str, &'a str)> {
     let mut params = vec![
-        ("pn", "1"),
+        ("pn", pn),
         ("pz", pz),
         ("po", "1"),
         ("np", "1"),

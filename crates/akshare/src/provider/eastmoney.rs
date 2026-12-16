@@ -723,20 +723,47 @@ impl AkShareClient {
         page_size: &str,
         sort_field: &str,
     ) -> Result<Vec<serde_json::Value>> {
+        let page_size = page_size.parse::<usize>().unwrap_or(100);
+        let (items, _) = self
+            .clist_spot_fetch_with_page(1, fs, fields, page_size, sort_field)
+            .await?;
+        Ok(items)
+    }
+
+    /// Generic Eastmoney push2 clist fetch with page(for spot market data).
+    pub(crate) async fn clist_spot_fetch_with_page(
+        &self,
+        page_num: usize,
+        fs: &str,
+        fields: &str,
+        page_size: usize,
+        sort_field: &str,
+    ) -> Result<(Vec<serde_json::Value>, usize)> {
+        let pn = page_num.to_string();
+        let pz: String = page_size.to_string();
         let payload: ClistResp = crate::util::send_and_check_json(
             self.get("https://push2.eastmoney.com/api/qt/clist/get")
-                .query(&crate::util::eastmoney_clist_params(
-                    page_size,
+                .query(&crate::util::eastmoney_clist_params_with_page(
+                    &pn,
+                    &pz,
                     &[("fid", sort_field), ("fs", fs), ("fields", fields)],
                 )),
         )
         .await?;
+
+        let total = payload
+            .data
+            .as_ref()
+            .and_then(|d| d.total)
+            .unwrap_or(0)
+            .max(0) as usize;
         let items = payload.data.and_then(|d| d.diff).unwrap_or_default();
 
         if items.is_empty() {
             return Err(Error::not_found("eastmoney clist returned no data"));
         }
-        Ok(items)
+
+        Ok((items, total))
     }
 
     /// Generic Eastmoney kline fetch from push2his.

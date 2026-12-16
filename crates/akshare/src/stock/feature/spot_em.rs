@@ -2,6 +2,7 @@
 
 use super::helpers::json_f64;
 use super::types::SpotQuote;
+use crate::Error;
 use crate::client::AkShareClient;
 use crate::error::Result;
 
@@ -40,15 +41,36 @@ fn parse_spot_quote(v: &serde_json::Value) -> Option<SpotQuote> {
 impl AkShareClient {
     /// 东方财富网-沪深京 A 股-实时行情
     pub async fn stock_zh_a_spot_em(&self) -> Result<Vec<SpotQuote>> {
-        let items = self
-            .clist_spot_fetch(
-                "m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23,m:0 t:81 s:2048",
-                SPOT_FIELDS,
-                "5000",
-                "f12",
-            )
+        let (ret, _) = self.stock_zh_a_spot_em_with_page(5000, 1).await?;
+        Ok(ret)
+    }
+
+    /// 东方财富网-沪深京 A 股-实时行情（分页）
+    pub async fn stock_zh_a_spot_em_with_page(
+        &self,
+        page_num: usize,
+        page_size: usize,
+    ) -> Result<(Vec<SpotQuote>, usize)> {
+        const FS: &str = "m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23,m:0 t:81 s:2048";
+
+        if page_num == 0 || page_size == 0 {
+            return Err(Error::invalid_input(
+                "page num and page size should not be zero",
+            ));
+        }
+
+        let result = self
+            .clist_spot_fetch_with_page(page_num, FS, SPOT_FIELDS, page_size, "f12")
             .await?;
-        Ok(items.iter().filter_map(parse_spot_quote).collect())
+
+        let (rows, total) = result;
+
+        let mut quotes: Vec<SpotQuote> = rows.iter().filter_map(parse_spot_quote).collect();
+
+        quotes.sort_by(|a, b| a.code.cmp(&b.code));
+        quotes.dedup_by(|a, b| a.code == b.code);
+
+        Ok((quotes, total))
     }
 
     /// 东方财富网-沪 A 股-实时行情
