@@ -170,7 +170,7 @@ impl TradingToolbox {
         let indicator_items = indicators
             .iter()
             .map(|name| {
-                let value = Self::compute_indicator(name, &candles);
+                let value = crate::ta::compute_indicator(name, &candles);
                 json!({
                     "key": name,
                     "value": value,

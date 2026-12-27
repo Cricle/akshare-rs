@@ -1,45 +1,48 @@
+use ta_lib::{Core, MAType};
+
 use crate::types::Ohlcv;
 
-use super::moving_average;
+use super::series::{closes, highs, last_bars, latest, lows};
 use super::types::BollingerBands;
 
 /// Average True Range over `period` bars (default 14).
 pub fn atr<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() <= period {
-        return None;
-    }
-    let ranges: Vec<f64> = candles
-        .windows(2)
-        .map(|pair| {
-            let current = &pair[1];
-            let prev = &pair[0];
-            let high_low = current.high() - current.low();
-            let high_close = (current.high() - prev.close()).abs();
-            let low_close = (current.low() - prev.close()).abs();
-            high_low.max(high_close).max(low_close)
-        })
-        .collect();
-    let slice = &ranges[ranges.len().saturating_sub(period)..];
-    Some(slice.iter().sum::<f64>() / slice.len() as f64)
+    let period = i32::try_from(period).ok().filter(|period| *period > 0)?;
+    let window = last_bars(candles, period as usize + 1)?;
+    let (high, low, close) = (highs(window), lows(window), closes(window));
+    let core = Core::new();
+    let mut ranges = vec![0.0; window.len()];
+    let count = core
+        .trange(0, window.len() - 1, &high, &low, &close, &mut ranges)
+        .ok()?
+        .count;
+    latest(count, |end, out| core.sma(0, end, &ranges, period, out))
 }
 
 /// Bollinger Bands (20, 2). Returns (middle, upper, lower).
 pub fn bollinger<T: Ohlcv>(candles: &[T], period: usize) -> Option<BollingerBands> {
-    let mid = moving_average::sma(candles, period)?;
-    let slice = &candles[candles.len() - period..];
-    let variance: f64 = slice
-        .iter()
-        .map(|c| {
-            let diff = c.close() - mid;
-            diff * diff
-        })
-        .sum::<f64>()
-        / period as f64;
-    let stddev = variance.sqrt();
+    let close = closes(last_bars(candles, period)?);
+    let period = i32::try_from(period).ok()?;
+    let mut upper = vec![0.0; close.len()];
+    let mut lower = vec![0.0; close.len()];
+    let middle = latest(close.len(), |end, out| {
+        Core::new().bbands(
+            0,
+            end,
+            &close,
+            period,
+            2.0,
+            2.0,
+            MAType::SMA,
+            &mut upper,
+            out,
+            &mut lower,
+        )
+    })?;
     Some(BollingerBands {
-        middle: mid,
-        upper: mid + stddev * 2.0,
-        lower: mid - stddev * 2.0,
+        middle,
+        upper: upper[0],
+        lower: lower[0],
     })
 }
 

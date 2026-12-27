@@ -31,7 +31,7 @@ mod-spot = []
 mod-news = []
 mod-bank = []
 mod-cal = []
-mod-ta = []
+mod-ta = ["dep:ta-lib"]
 mod-tool = []
 
 # --- Category features (aggregated) ---
@@ -44,6 +44,7 @@ misc = ["mod-news", "mod-bank", "mod-cal", "mod-ta", "mod-tool"]
 
 # --- Market client (existing, unchanged) ---
 market-client = [
+    "mod-ta",
     "dep:reqwest-middleware", "dep:reqwest-tracing", "dep:opentelemetry",
     "dep:tracing", "dep:futures", "dep:anyhow",
     "tokio/macros",
@@ -66,6 +67,9 @@ calamine = "0.37"
 rust_decimal = { version = "1", features = ["serde-with-str"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 csv = "1"
+
+# Optional dep for mod-ta
+ta-lib = { version = "0.8.4", optional = true }
 
 # Optional deps for market-client feature
 reqwest-middleware = { version = "0.4", features = ["json"], optional = true }
@@ -178,6 +182,11 @@ required-features = ["mod-news"]
 [[test]]
 name = "mock_errors"
 required-features = ["mod-stock", "mod-macro_data"]
+
+# Technical analysis tests
+[[test]]
+name = "indicator_values"
+required-features = ["mod-ta"]
 
 # misc.rs and e2e.rs cover many modules — require all
 [[test]]
