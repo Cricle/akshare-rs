@@ -1,5 +1,8 @@
+use ta_lib::Core;
+
 use crate::types::Ohlcv;
 
+use super::series::{closes, last_bars, latest, typical_prices, volumes};
 use super::types::ObvValues;
 
 /// On-Balance Volume. Returns (current_obv, obv_change).
@@ -7,57 +10,42 @@ pub fn obv<T: Ohlcv>(candles: &[T]) -> Option<ObvValues> {
     if candles.len() < 2 {
         return None;
     }
-    let mut obv = 0.0;
-    let mut prev_obv = 0.0;
-    for pair in candles.windows(2) {
-        prev_obv = obv;
-        let prev = &pair[0];
-        let current = &pair[1];
-        if current.close() > prev.close() {
-            obv += current.volume();
-        } else if current.close() < prev.close() {
-            obv -= current.volume();
-        }
-    }
+    let close = closes(candles);
+    let mut volume = volumes(candles);
+    // TA-Lib starts at the first bar's volume; here OBV starts at zero.
+    volume[0] = 0.0;
+    let mut out = vec![0.0; close.len()];
+    Core::new()
+        .obv(0, close.len() - 1, &close, &volume, &mut out)
+        .ok()?;
+    let current = out[out.len() - 1];
     Some(ObvValues {
-        obv,
-        change: obv - prev_obv,
+        obv: current,
+        change: current - out[out.len() - 2],
     })
 }
 
 /// Volume Weighted Moving Average over `period` bars.
 pub fn vwma<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() < period {
-        return None;
-    }
-    let slice = &candles[candles.len() - period..];
-    let volume_sum: f64 = slice.iter().map(|c| c.volume()).sum();
-    if volume_sum <= 0.0 {
-        return None;
-    }
-    Some(slice.iter().map(|c| c.close() * c.volume()).sum::<f64>() / volume_sum)
+    let window = last_bars(candles, period)?;
+    volume_weighted(&closes(window), &volumes(window))
 }
 
 /// Volume Weighted Average Price over `period` bars.
 pub fn vwap<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() < period {
+    let window = last_bars(candles, period)?;
+    volume_weighted(&typical_prices(window)?, &volumes(window))
+}
+
+/// Volume weighted average over all of `prices`. `None` without any volume.
+fn volume_weighted(prices: &[f64], volume: &[f64]) -> Option<f64> {
+    if volume.iter().sum::<f64>() <= 0.0 {
         return None;
     }
-    let slice = &candles[candles.len() - period..];
-    let volume_sum: f64 = slice.iter().map(|c| c.volume()).sum();
-    if volume_sum <= 0.0 {
-        return None;
-    }
-    Some(
-        slice
-            .iter()
-            .map(|c| {
-                let typical = (c.high() + c.low() + c.close()) / 3.0;
-                typical * c.volume()
-            })
-            .sum::<f64>()
-            / volume_sum,
-    )
+    let period = i32::try_from(prices.len()).ok()?;
+    latest(prices.len(), |end, out| {
+        Core::new().vwma(0, end, prices, volume, period, out)
+    })
 }
 
 #[cfg(test)]

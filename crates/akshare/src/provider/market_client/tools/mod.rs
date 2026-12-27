@@ -1,5 +1,4 @@
 mod fundamentals;
-mod indicators;
 mod market_data;
 mod news;
 mod summarize;

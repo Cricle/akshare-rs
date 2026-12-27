@@ -1,15 +1,16 @@
+use ta_lib::Core;
+
 use crate::types::Ohlcv;
+
+use super::series::{closes, last_bars, latest};
 
 /// Simple Moving Average of close prices over `period` bars.
 pub fn sma<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() < period {
-        return None;
-    }
-    let sum: f64 = candles[candles.len() - period..]
-        .iter()
-        .map(|c| c.close())
-        .sum();
-    Some(sum / period as f64)
+    let close = closes(last_bars(candles, period)?);
+    let period = i32::try_from(period).ok()?;
+    latest(close.len(), |end, out| {
+        Core::new().sma(0, end, &close, period, out)
+    })
 }
 
 /// Exponential Moving Average of close prices over `period` bars.
@@ -19,34 +20,18 @@ pub fn ema<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
 
 /// Full EMA series from `candles`, starting after the first SMA seed.
 pub fn ema_series<T: Ohlcv>(candles: &[T], period: usize) -> Option<Vec<f64>> {
-    if candles.len() < period {
-        return None;
-    }
-    let multiplier = 2.0 / (period as f64 + 1.0);
-    let mut values = Vec::with_capacity(candles.len() - period + 1);
-    let mut ema: f64 = candles[..period].iter().map(|c| c.close()).sum::<f64>() / period as f64;
-    values.push(ema);
-    for candle in &candles[period..] {
-        ema = (candle.close() - ema) * multiplier + ema;
-        values.push(ema);
-    }
-    Some(values)
+    ema_values(&closes(candles), period)
 }
 
 /// EMA computed over a raw `f64` slice (used by MACD signal line).
 pub fn ema_values(values: &[f64], period: usize) -> Option<Vec<f64>> {
-    if values.len() < period {
-        return None;
-    }
-    let multiplier = 2.0 / (period as f64 + 1.0);
-    let mut out = Vec::with_capacity(values.len() - period + 1);
-    let mut ema: f64 = values[..period].iter().sum::<f64>() / period as f64;
-    out.push(ema);
-    for value in &values[period..] {
-        ema = (value - ema) * multiplier + ema;
-        out.push(ema);
-    }
-    Some(out)
+    let period = i32::try_from(period).ok()?;
+    let mut out = vec![0.0; values.len()];
+    let range = Core::new()
+        .ema(0, values.len().checked_sub(1)?, values, period, &mut out)
+        .ok()?;
+    out.truncate(range.count);
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]

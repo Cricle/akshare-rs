@@ -1,27 +1,21 @@
+use ta_lib::Core;
+
 use crate::types::Ohlcv;
 
+use super::series::{closes, highs, last_bars, latest, lows, typical_prices};
 use super::types::KdjValues;
 
 /// Relative Strength Index over `period` bars (default 14).
 pub fn rsi<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() <= period {
+    let period = i32::try_from(period).ok()?;
+    let close = closes(candles);
+    // A missing price would leave every later RSI at 50, which reads as a real value.
+    if close.iter().any(|price| !price.is_finite()) {
         return None;
     }
-    let mut gains = 0.0f64;
-    let mut losses = 0.0f64;
-    for pair in candles[candles.len() - period - 1..].windows(2) {
-        let change = pair[1].close() - pair[0].close();
-        if change >= 0.0 {
-            gains += change;
-        } else {
-            losses += change.abs();
-        }
-    }
-    if losses == 0.0 {
-        return Some(100.0);
-    }
-    let rs = gains / losses;
-    Some(100.0 - 100.0 / (1.0 + rs))
+    latest(close.len(), |end, out| {
+        Core::new().rsi(0, end, &close, period, out)
+    })
 }
 
 /// Stochastic KDJ over `period` bars (default 9).
@@ -53,39 +47,29 @@ pub fn kdj<T: Ohlcv>(candles: &[T], period: usize) -> Option<KdjValues> {
 
 /// Commodity Channel Index over `period` bars (default 20).
 pub fn cci<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() < period {
+    let window = last_bars(candles, period)?;
+    let typical = typical_prices(window)?;
+    if typical.iter().all(|value| *value == typical[0]) {
         return None;
     }
-    let slice = &candles[candles.len() - period..];
-    let typical: Vec<f64> = slice
-        .iter()
-        .map(|c| (c.high() + c.low() + c.close()) / 3.0)
-        .collect();
-    let ma = typical.iter().sum::<f64>() / period as f64;
-    let mean_deviation = typical.iter().map(|v| (v - ma).abs()).sum::<f64>() / period as f64;
-    if mean_deviation <= f64::EPSILON {
-        return None;
-    }
-    let last = *typical.last()?;
-    Some((last - ma) / (0.015 * mean_deviation))
+    let (high, low, close) = (highs(window), lows(window), closes(window));
+    let period = i32::try_from(period).ok()?;
+    latest(window.len(), |end, out| {
+        Core::new().cci(0, end, &high, &low, &close, period, out)
+    })
 }
 
 /// Williams %R over `period` bars (default 14).
 pub fn wr<T: Ohlcv>(candles: &[T], period: usize) -> Option<f64> {
-    if candles.len() < period {
+    let window = last_bars(candles, period)?;
+    let (high, low, close) = (highs(window), lows(window), closes(window));
+    if high.iter().chain(&low).all(|price| *price == high[0]) {
         return None;
     }
-    let slice = &candles[candles.len() - period..];
-    let high = slice
-        .iter()
-        .map(|c| c.high())
-        .fold(f64::NEG_INFINITY, f64::max);
-    let low = slice.iter().map(|c| c.low()).fold(f64::INFINITY, f64::min);
-    let close = slice.last()?.close();
-    if high <= low {
-        return None;
-    }
-    Some(((high - close) / (high - low)) * -100.0)
+    let period = i32::try_from(period).ok()?;
+    latest(window.len(), |end, out| {
+        Core::new().willr(0, end, &high, &low, &close, period, out)
+    })
 }
 
 #[cfg(test)]

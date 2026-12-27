@@ -12,6 +12,7 @@
 
 pub mod momentum;
 pub mod moving_average;
+mod series;
 pub mod trend;
 pub mod types;
 pub mod volatility;
